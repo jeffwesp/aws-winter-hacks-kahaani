@@ -1,11 +1,12 @@
 /** Decode any browser-playable audio and re-encode as mono 16-bit PCM WAV at 16 kHz. */
 export const RATE = 16000
 
-export async function toWav16k(blob: Blob): Promise<{ wav: Blob; seconds: number }> {
+export async function toWav16k(blob: Blob, trimAt?: number): Promise<{ wav: Blob; seconds: number }> {
   const ctx = new AudioContext()
   try {
     const decoded = await ctx.decodeAudioData(await blob.arrayBuffer())
-    const frames = Math.max(1, Math.ceil(decoded.duration * RATE))
+    const duration = Math.min(decoded.duration, trimAt ?? Infinity)
+    const frames = Math.max(1, Math.ceil(duration * RATE))
     const off = new OfflineAudioContext(1, frames, RATE)
     const src = off.createBufferSource()
     src.buffer = decoded
@@ -16,6 +17,31 @@ export async function toWav16k(blob: Blob): Promise<{ wav: Blob; seconds: number
   } finally {
     void ctx.close()
   }
+}
+
+/** Locate the longest quiet gap between speech, disregarding the silent lead-in and tail. */
+export function quietPoint(audio: AudioBuffer) {
+  const pcm = audio.getChannelData(0)
+  const size = Math.round(audio.sampleRate / 100) // 10 ms
+  const peaks: number[] = []
+  let peak = 0
+  for (let i = 0; i < pcm.length; i += size) {
+    let level = 0
+    for (let j = i; j < Math.min(pcm.length, i + size); j++) level = Math.max(level, Math.abs(pcm[j]))
+    peaks.push(level)
+    peak = Math.max(peak, level)
+  }
+  let lastSound = -1, best = 19, suggestion = 0
+  peaks.forEach((level, i) => {
+    if (level <= peak * 0.03) return
+    const gap = i - lastSound - 1
+    if (gap > best && lastSound >= 80 && i < peaks.length - 50) {
+      best = gap
+      suggestion = (lastSound + 1 + gap / 2) * 10
+    }
+    lastSound = i
+  })
+  return suggestion
 }
 
 export function encodeWav(samples: Float32Array): Blob {

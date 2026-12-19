@@ -1,88 +1,135 @@
-import { useState } from 'react'
-import { ApiFailure, call } from './api'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Check, Copy, Link2, Mic, Play, Trash2, UsersRound } from 'lucide-react'
+import { QRCodeSVG } from 'qrcode.react'
+import { ApiFailure, call, type StoryRef } from './api'
 import { usePoll } from './usePoll'
 import { AudioRound } from './AudioRound'
 import { Reveal } from './Reveal'
-import { RecapView } from './RecapView'
-import { Recorder } from './Recorder'
-import { Editor } from './Editor'
-import { soundEnabled, enableSound } from './sound'
+import { Modal } from './Modal'
+import { useLanguage } from './language'
+import { Reactions } from './Avatar'
+import * as sound from './sound'
+import './room.css'
 
-export function Room({ roomId, token, invite, onLeave }: { roomId: string; token: string; invite?: string; onLeave: () => void }) {
-  const { state: s, offline, now, refresh } = usePoll(roomId, token, onLeave)
-  const [mode, setMode] = useState<{ kind: 'record' } | { kind: 'edit'; id: string } | null>(null)
-  const [err, setErr] = useState('')
-  const [copied, setCopied] = useState(false)
-  const [sound, setSound] = useState(soundEnabled())
+const Recorder=lazy(()=>import('./Recorder').then(m=>({default:m.Recorder})))
+const Editor=lazy(()=>import('./Editor').then(m=>({default:m.Editor})))
+const RecapView=lazy(()=>import('./RecapView').then(m=>({default:m.RecapView})))
 
-  const act = async (path: string, body?: unknown) => {
-    setErr('')
-    try { await call('POST', `/rooms/${roomId}${path}`, token, body); await refresh() }
-    catch (e) { setErr(e instanceof ApiFailure ? e.message : 'Something went wrong') }
+function Invite({link,close}:{link:string;close:()=>void}){
+  const {t}=useLanguage()
+  const [message,setMessage]=useState('')
+  const input=useRef<HTMLInputElement>(null)
+  async function copy(){
+    try{await navigator.clipboard.writeText(link);setMessage(t('Copied','कॉपी हुआ'))}
+    catch{input.current?.select();setMessage(t('Select and copy the link above.','ऊपर दिया लिंक चुनकर कॉपी करें।'))}
   }
-  if (!s) return <main className="page"><p role="status">Joining the room…</p></main>
+  return <Modal title={t('Invite someone','किसी को बुलाएँ')} onClose={close}>
+    <p className="muted">{t('Scan to take a seat, or share this private link with your players.','जुड़ने के लिए स्कैन करें या खिलाड़ियों के साथ निजी लिंक साझा करें।')}</p>
+    <QRCodeSVG className="qr" value={link} marginSize={4} size={190} title={t('Invitation QR code','आमंत्रण क्यूआर कोड')}/>
+    <input aria-label={t('Invite link','आमंत्रण लिंक')} ref={input} value={link} onFocus={e=>e.target.select()} readOnly/>
+    <button className="primary wide copy" onClick={copy}>{message?<Check/>:<Copy/>}{message||t('Copy link','लिंक कॉपी करें')}</button>
+  </Modal>
+}
 
-  const host = s.me.role === 'host'
-  const link = invite ? `${location.origin}${location.pathname}#/join/${roomId}/${invite}` : ''
-  const ready = (s.stories ?? []).filter(x => x.status === 'READY')
-  const startRound = (storyId: string) => act('/rounds', { storyId, expectedRevision: s.revision })
+type Props={roomId:string;token:string;invite?:string;onLeave:()=>void;setScene:(scene:string)=>void}
 
-  const body = (): React.ReactNode => {
-    if (mode?.kind === 'record') return <Recorder roomId={roomId} token={token} onDone={id => { setMode({ kind: 'edit', id }); void refresh() }} />
-    if (mode?.kind === 'edit') return <Editor roomId={roomId} token={token} storyId={mode.id} onClose={() => { setMode(null); void refresh() }} />
-    switch (s.phase) {
-      case 'LOBBY': return <Lobby />
-      case 'PLAYING': case 'VOTING': case 'CLOSING':
-        return (<>
-          <AudioRound s={s} now={now} token={token} refresh={refresh} />
-          {host && s.phase === 'CLOSING' && <button className="primary big" onClick={() => void act(`/rounds/${s.roundId}/reveal`)}>Reveal the ending</button>}
-        </>)
-      case 'REVEAL':
-        return (<Reveal s={s}>
-          {host && <div className="row">
-            {ready.map(x => <button key={x.id} className="primary" onClick={() => void startRound(x.id)}>Play “{x.title}” {x.id === ready[0]?.id ? '(again / next)' : ''}</button>)}
-            <button onClick={() => setMode({ kind: 'record' })}>Record another story</button>
-            <button onClick={() => void act('/recap')}>Finish and see recap</button>
-          </div>}
-          {!host && <p className="muted">Waiting for the host…</p>}
-        </Reveal>)
-      case 'RECAP': return s.recap ? <RecapView recap={s.recap} /> : null
-    }
-  }
+export function Room({roomId,token,invite,onLeave,setScene}:Props) {
+  const {state:s,offline,now,refresh}=usePoll(roomId,token,onLeave)
+  const {t}=useLanguage()
+  const [mode,setMode]=useState<{kind:'record'}|{kind:'edit';id:string}|null>(null)
+  const [err,setErr]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [sharing,setSharing]=useState(false)
+  const [remove,setRemove]=useState<StoryRef|null>(null)
+  const members=useRef(0)
+  const scene=mode?'studio':s?.phase==='PLAYING'?'listen':s?.phase==='REVEAL'?'reveal':s?.phase==='RECAP'?'wrapped':
+    !s||s.phase==='LOBBY'?'lobby':'question'
+  useLayoutEffect(()=>{
+    setScene(scene)
+    window.scrollTo(0,0)
+    sound.hush(!!mode)
+    return ()=>sound.hush(false)
+  },[scene,setScene,mode])
+  useEffect(()=>{
+    if(!s)return
+    if(members.current && members.current<s.members.length)sound.chime()
+    members.current=s.members.length
+  },[s])
+  if(!s)return <main className="loading" role="status">{offline?t('Reconnecting…','फिर जुड़ रहे हैं…'):t('Joining the gathering…','महफ़िल में जुड़ रहे हैं…')}</main>
+  const host=s.me.role==='host', link=invite?location.origin+location.pathname+'#/join/'+roomId+'/'+invite:''
+  const stories=s.stories??[]
+  const record=()=>setMode({kind:'record'})
+  const edit=(id:string)=>setMode({kind:'edit',id})
+  const close=()=>{setMode(null);void refresh()}
 
-  function Lobby() {
-    return (
-      <section className="card" aria-labelledby="lobby-h">
-        <h2 id="lobby-h">{host ? 'Gather the family' : 'Waiting for the story to begin'}</h2>
-        {host && link && (<div>
-          <p className="muted">Share this private link. It lets people join as players. Nothing in it lets them act as the host.</p>
-          <div className="row"><input readOnly value={link} aria-label="Invite link" onFocus={e => e.currentTarget.select()} />
-            <button onClick={() => { void navigator.clipboard?.writeText(link); setCopied(true) }}>{copied ? 'Copied' : 'Copy link'}</button></div></div>)}
-        <h3>In the room ({s!.members.length})</h3>
-        <ul className="members">{s!.members.map(m => <li key={m.id}>{m.nickname} <span className="muted">{m.role === 'host' ? '· storyteller' : ''}</span></li>)}</ul>
-        {!host && <p className="muted">Keep your family call open for reactions. Tap Enable sound so the story can play.</p>}
-        {host && (<>
-          <h3>Stories</h3>
-          <ul className="stories">{(s!.stories ?? []).map(x => (
-            <li key={x.id}><span>{x.title ?? 'Untitled'} <span className="badge">{x.status === 'READY' ? 'ready' : x.status.toLowerCase()}</span></span>
-              <span className="row"><button onClick={() => setMode({ kind: 'edit', id: x.id })}>{x.status === 'READY' ? 'Edit' : 'Review'}</button>
-                {x.status === 'READY' && <button className="primary" disabled={s!.members.length < 2} onClick={() => void startRound(x.id)}>Start round</button>}</span></li>))}
-          </ul>
-          {s!.members.length < 2 && ready.length > 0 && <p className="muted">Waiting for at least one player to join.</p>}
-          <button className="primary" onClick={() => setMode({ kind: 'record' })}>＋ Tell a story</button>
-        </>)}
-      </section>)
+  async function act(path:string,body?:unknown,method='POST'){
+    if(busy)return
+    setErr('');setBusy(true)
+    try{await call(method,'/rooms/'+roomId+path,token,body); await refresh()}
+    catch(e){setErr(e instanceof ApiFailure?e.message:t('Something went wrong. Try again.','कुछ गड़बड़ हुई। फिर कोशिश करें।'))}
+    finally{setBusy(false)}
   }
 
-  return (
-    <main className="page">
-      <header className="top"><strong className="logo">Kahaani</strong>
-        <span className="muted">{s.me.nickname}{host ? ' · host' : ''}</span>
-        {!sound && <button onClick={() => void enableSound().then(() => setSound(true))}>🔊 Enable sound</button>}
-      </header>
-      {offline && <div role="alert" className="banner">Reconnecting… your answer and timer are safe.</div>}
-      {body()}
-      {err && <p role="alert" className="error">{err}</p>}
-    </main>
-  )
+  const library=host && stories.length>0 && <div className="library">
+    {stories.map(story=><div className="story-row" key={story.id}>
+      <span>{story.title || t('New recording','नई रिकॉर्डिंग')}</span>
+      {story.status!=='UPLOADING' && <button className="ghost" onClick={()=>edit(story.id)}>{story.status==='READY'?t('Edit','संपादित करें'):t('Review','देखें')}</button>}
+      <button className="ghost icon" aria-label={t('Withdraw story','कहानी हटाएँ')} onClick={()=>setRemove(story)}><Trash2 size={18}/></button>
+      {story.status==='READY' && s.phase!=='RECAP' && <button className="primary" disabled={busy||s.members.length<2}
+        onClick={()=>void act('/rounds',{storyId:story.id,expectedRevision:s.revision})}><Play size={16}/>
+        {s.phase==='LOBBY'?t('Start round','दौर शुरू करें'):t('Play again','फिर खेलें')}</button>}
+    </div>)}
+  </div>
+
+  function body(){
+    if(mode?.kind==='record')return <Recorder roomId={roomId} token={token} onDone={edit} onClose={close}/>
+    if(mode?.kind==='edit')return <Editor roomId={roomId} token={token} storyId={mode.id} onClose={close}/>
+    if(!s)return null
+    if(s.phase==='LOBBY')return <section className="lobby">
+      <div className="welcome">
+        <p className="eyebrow"><UsersRound size={17}/> {s.members.length} {t('around the fire','अलाव के पास')}</p>
+        <h2>{t('The fire is warm.','अलाव जल रहा है।')}</h2>
+        <p>{host?(s.members.length<2?t('Waiting for everyone to gather.','सबके आने का इंतज़ार है।'):t('Ready when you are, storyteller.','कहानीकार, जब चाहें शुरू करें।')):t('Waiting for the story to begin.','कहानी शुरू होने का इंतज़ार है।')}</p>
+      </div>
+      <Reactions s={s} token={token} refresh={refresh}/>
+      {host && <div className="lobby-actions">
+        <div className="actions">
+          {link && <button onClick={()=>setSharing(true)}><Link2/>{t('Invite someone','किसी को बुलाएँ')}</button>}
+          <button className="primary" onClick={record}><Mic size={20}/>{t('Tell a story','कहानी सुनाएँ')}</button>
+        </div>
+        {library}
+      </div>}
+      {!host && !sound.soundEnabled() && <SoundButton/>}
+    </section>
+    if(s.phase==='RECAP')return s.recap && <RecapView recap={s.recap} members={s.members} resume={host && s.reactions?()=>void act('/resume'):undefined}>{library}</RecapView>
+    if(s.phase==='REVEAL')return <Reveal key={s.roundId} s={s}
+      reactions={<Reactions s={s} token={token} refresh={refresh} mini/>}>
+      {host?<><div className="row">
+        <button className="primary" disabled={busy} onClick={()=>void act('/recap')}>{t('Finish and see recap','सारांश देखें')}</button>
+        <button onClick={record}><Mic size={18}/>{t('Record another story','और कहानी रिकॉर्ड करें')}</button>
+      </div>{library}</>:<p className="muted">{t('Waiting for the storyteller…','कहानीकार का इंतज़ार है…')}</p>}
+    </Reveal>
+    return <AudioRound key={s.roundId} s={s} now={now} token={token} refresh={refresh}>
+      {host && s.phase==='CLOSING' && <button className="primary" disabled={busy} onClick={()=>void act('/rounds/'+s.roundId+'/reveal')}>{t('Reveal the ending','अंत सुनाएँ')}</button>}
+    </AudioRound>
+  }
+  return <main className="gathering">
+    {!mode && <div className={offline?'connection offline':'connection'} role="status">
+      {offline?t('Reconnecting…','फिर जुड़ रहे हैं…'):t('Connected','जुड़ गए')} · {s.me.nickname}
+    </div>}
+    <Suspense fallback={<p className="loading">{t('Loading…','लोड हो रहा है…')}</p>}>{body()}</Suspense>
+    {err && <p role="alert" className="error">{err}</p>}
+    {sharing && <Invite link={link} close={()=>setSharing(false)}/>}
+    {remove && <Modal title={t('Withdraw this story?','यह कहानी हटाएँ?')} onClose={()=>setRemove(null)}>
+      <p className="muted">{t('This permanently removes the recording and its rounds from this gathering.','रिकॉर्डिंग और इसके दौर इस महफ़िल से हमेशा के लिए हट जाएँगे।')}</p>
+      <div className="row copy"><button onClick={()=>setRemove(null)}>{t('Cancel','रद्द करें')}</button>
+        <button className="primary" onClick={()=>{void act('/stories/'+remove.id,undefined,'DELETE');setRemove(null)}}>{t('Withdraw','हटाएँ')}</button></div>
+    </Modal>}
+  </main>
+}
+
+function SoundButton(){
+  const {t}=useLanguage()
+  const [enabled,setEnabled]=useState(false)
+  return enabled?null:<button onClick={()=>void sound.enableSound().then(()=>setEnabled(true))}>{t('Enable sound','आवाज़ चालू करें')}</button>
 }

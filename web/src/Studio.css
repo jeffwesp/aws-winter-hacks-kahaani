@@ -1,0 +1,207 @@
+.studio {
+  position: relative;
+  width: min(100%, 580px);
+  margin: 16px auto 36px;
+  padding: clamp(24px, 3.2vw, 42px);
+  border: 1px solid #b8cbd341;
+  border-radius: 26px;
+  background:
+    radial-gradient(ellipse 60% 60% at 50% -20%, #48708266, transparent),
+    linear-gradient(150deg, #122e42fa, #091b2afc);
+  box-shadow: inset 0 1px #fff1, 0 22px 70px #0005;
+  color: var(--ink);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.studio .studio-back {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  color: var(--muted);
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+.studio button {display: inline-flex; align-items: center; justify-content: center; gap: 8px}
+.studio button svg {flex-shrink: 0}
+.studio .eyebrow {color: var(--gold); margin: 0}
+.studio h2 {font-size: clamp(28px, 3.2vw, 42px); margin: .24em 0 .45em; line-height: 1.2}
+.studio h3 {font-size: clamp(21px, 2vw, 24px); line-height: 1.3; margin: 0 0 .2em}
+.studio .muted {font-size: 15px; line-height: 1.45; font-weight: 400; margin: 0}
+.studio .error {font-size: 15px; margin: 12px 0}
+.studio input[hidden] {display: none}
+.studio-loading > svg {color: var(--gold); margin-bottom: .6em}
+.studio-loading p.muted {max-width: 38ch; margin-inline: auto}
+.studio-loading button:not(.studio-back) {margin-top: 20px}
+
+/* Recording */
+.studio-record {background-image: radial-gradient(ellipse 66% 45% at 50% 44%, #d2914021, transparent), linear-gradient(150deg, #122e42fa, #091b2afc)}
+.studio-prompt {display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--gold); margin-top: 8px; min-height: 44px}
+.studio-prompt p {margin: 0; font: italic 500 19px/1.4 var(--serif)}
+.studio-prompt button.ghost {flex: none; width: 44px; min-height: 44px; padding: 0; color: var(--gold)}
+.studio-record .studio-tip {max-width: 43ch; margin: 4px auto 0; text-wrap: balance}
+.studio-mic-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  width: min(100%, 400px);
+  height: 156px;
+  margin: 0 auto;
+  color: #a7c9bc;
+}
+.studio-mic-wrap > svg {width: 28%; max-width: 112px}
+.studio-mic-wrap > svg:nth-child(2) {transform: scaleX(-1)}
+.studio-live {width: 100%; height: auto}
+.studio .studio-mic {
+  position: absolute;
+  width: 94px;
+  height: 94px;
+  padding: 0;
+  border: 1px solid #fff7c191;
+  border-radius: 50%;
+  color: #512306;
+  background: linear-gradient(160deg, #ffe0a2, #ffb059 62%, #f99149);
+  box-shadow: 0 1px 0 #ffecd4 inset, 0 -3px 3px #ba421464 inset, 0 0 0 14px #f9ae4520, 0 0 42px #eaa05560;
+}
+.studio .studio-mic:hover {filter: brightness(1.08)}
+.studio .studio-mic.is-live {
+  color: #421a0a;
+  background: linear-gradient(160deg, #ffbe8b, #fe8253 60%, #f56022);
+  animation: studio-glow 1.35s ease-in-out infinite alternate;
+}
+@keyframes studio-glow {to {box-shadow: 0 0 0 20px #ff8d4d24, 0 0 54px #ff7d326e}}
+.studio-progress {position: absolute; inset: -10px; width: calc(100% + 20px); height: auto; transform: rotate(-90deg)}
+.studio label.studio-duration {font-weight: 650; margin: 0 0 18px; cursor: pointer; text-align: center}
+.studio-duration span {
+  border-left: 1px solid var(--line);
+  margin-left: 8px;
+  padding-left: 12px;
+  color: var(--muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.studio audio {display: block; width: 100%; margin: 24px 0; color-scheme: dark}
+.studio .studio-language {display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 15px; color: var(--muted); margin: 16px auto}
+.studio-language select {width: auto; min-height: 44px; background-color: #081b2b; font-size: 16px; color: var(--ink); margin: 0; padding: 8px}
+.studio .studio-upload {padding: 10px 22px}
+.studio-actions {justify-content: center; flex-wrap: wrap; margin: 14px auto 0}
+.studio-consent {display: flex; gap: 10px; text-align: left; font-size: 14px; line-height: 1.45; color: var(--muted); margin: 22px auto 0; padding-top: 18px; border-top: 1px solid var(--line)}
+.studio-consent svg {flex: none; margin-top: 2px}
+
+/* Editing */
+.studio-edit {width: min(100%, 1030px); padding-block: 28px}
+.studio-edit h2 {margin-bottom: .65em}
+.studio-columns {display: grid; grid-template-columns: 1.16fr 1fr; gap: 7%; text-align: left; position: relative}
+.studio-columns::before {content: ''; position: absolute; left: 53.4%; top: 0; bottom: 0; border-left: 1px solid var(--line)}
+.studio-columns > * {min-width: 0}
+.studio-columns label, .studio-columns legend {display: block; color: var(--ink); font-weight: 600; font-size: 15px; margin: 12px 0 0; padding: 0}
+.studio-columns textarea, .studio-columns input:not([type]) {
+  display: block;
+  width: 100%;
+  margin: 4px 0 0;
+  background: #081a29;
+  border: 1px solid #90acc344;
+  border-radius: 10px;
+  color: var(--ink);
+  padding: 10px 12px;
+  font: 400 16px/1.4 var(--sans);
+}
+.studio-columns textarea {resize: vertical; min-height: 70px}
+.studio-columns input::placeholder, .studio-columns textarea::placeholder {color: #a1b4c5; opacity: 1}
+.studio-columns fieldset {margin: 14px 0; padding: 0; border: 0; min-inline-size: 0}
+.studio-columns legend {margin: 0}
+.studio-columns form .primary {width: 100%; min-height: 48px}
+.studio-choice {position: relative; margin-top: 8px}
+.studio-choice > span {position: absolute; top: 50%; left: 16px; transform: translateY(-50%); color: var(--gold); font-weight: 700}
+.studio-choice > input:not([type]) {padding: 10px 46px 10px 44px; min-height: 46px}
+.studio-choice.selected > input:not([type]) {border-color: var(--mint); background: #9cdac714}
+.studio-choice.selected > span {color: var(--mint)}
+.studio-choice label {position: absolute; right: 0; top: 0; bottom: 0; margin: 0; width: 46px; display: grid; place-items: center}
+.studio-choice input[type=radio] {
+  cursor: pointer;
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  padding: 0;
+}
+.studio-choice label svg {pointer-events: none; border: 1px solid #98b5bf99; color: transparent; width: 23px; height: 23px; border-radius: 50%; padding: 3px; stroke-width: 3}
+.studio-choice label:hover svg {border-color: var(--mint)}
+.studio-choice input:checked + svg {color: #17353b; background: var(--mint)}
+.studio-choice input:focus-visible + svg, .studio-wave:focus-within {outline: 2px solid var(--mint); outline-offset: 3px}
+.studio-player {margin: 12px 0; font-variant-numeric: tabular-nums}
+.studio-playhead {display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px; color: var(--muted); font-size: 14px}
+.studio-playhead b {color: var(--gold)}
+.studio-playhead button.studio-full {border: 0; background: transparent; color: var(--ink); padding: 0 4px; min-height: 44px; font-size: 15px}
+.studio-player .studio-wave {display: block; height: 90px; position: relative; margin: 0 0 20px; background: #03172985; border-radius: 8px}
+.studio-wave > svg {width: 100%; height: 100%; display: block}
+.studio-wave input[type=range] {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: calc(100% + 12px);
+  opacity: 0;
+  padding: 0;
+  margin: 0;
+  appearance: none;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.studio-wave input::-webkit-slider-thumb {appearance: none; width: 1px; height: 100%}
+.studio-wave input::-moz-range-thumb {width: 1px; height: 100%}
+.studio-handle, .studio-cursor {position: absolute; top: 0; bottom: 0; width: 2px; background: #fff0d6; transform: translateX(-50%); pointer-events: none}
+.studio-handle svg {background: #ffe2af; border-radius: 5px; color: #3f271a; width: 26px; height: 23px; transform: translate(-46%, 50%); position: absolute; bottom: 0}
+.studio-cursor {left: 0; background: white; box-shadow: 0 0 12px #fff}
+.studio-playback {display: grid; grid-template-columns: 1fr 1fr; gap: 8px}
+.studio-playback button {font-size: 15px; padding: 10px 6px; min-height: 44px; gap: 7px}
+.studio-playback .studio-preview {color: var(--mint); background-color: #99d8c617; border-color: #99d8c65c}
+.studio-playback .studio-ending {color: var(--gold); background-color: #ffd58a12; border-color: #ffd58a5c}
+.studio-playback button:hover, .studio-playback button[aria-pressed=true] {border-color: currentColor}
+.studio-player .studio-suggest, .studio-player .studio-lead, .studio-caption + .studio-reset {padding: 0 4px; font-size: 14px; min-height: 44px; font-weight: 500; color: var(--muted)}
+.studio-player .studio-lead {background: none; border: 0; margin-right: 8px; color: var(--mint)}
+.studio-words {border-block: 1px solid var(--line); margin: 0 0 14px; padding: 10px 0; max-height: 172px; overflow-y: auto; text-wrap: pretty}
+.studio-words button {
+  font: 500 17px/1.3 var(--serif);
+  display: inline;
+  vertical-align: middle;
+  padding: 3px 4px;
+  margin: 0;
+  min-height: 36px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--gold);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.studio-words button:disabled {opacity: 1; cursor: default}
+.studio-words button.before {color: var(--mint)}
+.studio-words button.evidence {background: #f1ae5433; box-shadow: inset 0 -2px #ffcb78}
+.studio-words button:hover:not(:disabled), .studio-words button:focus-visible {background: #fff2; outline-offset: -2px}
+@media (max-width: 860px) {
+  .studio-edit {max-width: 580px}
+  .studio-columns {grid-template-columns: 1fr; gap: 22px}
+  .studio-columns::before {content: none}
+  .studio-columns form {border-top: 1px solid var(--line); padding-top: 20px}
+  .studio-words button {min-height: 44px}
+}
+@media (max-width: 520px) {
+  .studio {padding: 24px 16px; border-radius: 20px; margin-top: 8px}
+  .studio .studio-back {top: 9px; left: 6px}
+  .studio h2 {margin-top: 14px}
+  .studio-record .studio-tip {font-size: 14px}
+  .studio-prompt {gap: 0}
+  .studio-prompt p {font-size: 17px}
+  .studio-mic-wrap {height: 142px}
+  .studio .studio-mic {width: 80px; height: 80px}
+  .studio .studio-language {font-size: 14px; gap: 8px}
+  .studio-language select {font-size: 16px}
+  .studio-consent {font-size: 13px}
+  .studio-playhead {font-size: 13px}
+  .studio-playhead button.studio-full, .studio-playback button {font-size: 14px; gap: 5px}
+  .studio-actions {flex-direction: column-reverse}
+}
+@media (prefers-reduced-motion: reduce) {.studio .studio-mic.is-live {animation: none}}
