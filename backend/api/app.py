@@ -11,6 +11,7 @@ import unicodedata
 from botocore.exceptions import ClientError
 
 from shared import aws, store, wavsplit
+from shared.recap import summarize
 from shared.rules import CHOICE_IDS, normalize
 
 ROOM_TTL_S = 24 * 3600
@@ -23,6 +24,11 @@ LANGUAGES = ("en-IN", "hi-IN")
 UPLOAD_URL_TTL = 300
 MEDIA_URL_TTL = 300
 STALL_AFTER_MS = 30000
+EMOJI = ("❤️", "😂", "🥹", "😮", "👏", "🔥")
+LOVE = ("❤️", "👏", "🔥")
+REACTION_MS = 4000
+COOLDOWN_MS = 1000
+EVENT_ID = re.compile(r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}")
 
 
 def now_ms():
@@ -185,6 +191,71 @@ def join_room(c):
         "sessionDigest": sdigest, "expiresAt": min(sexp, meta["expiresAt"]), "joinedAt": c.now,
     })
     return 201, {"roomId": room, "session": token, "memberId": mid}
+
+
+# ---------- reactions ----------
+
+def recent_reactions(member, rid, now):
+    # A member carries at most four recent events. DynamoDB TTL is asynchronous.
+    return [e for e in member.get("recentReactions", [])
+            if e["roundId"] == rid and now - REACTION_MS < e["at"] <= now]
+
+
+def react(c):
+    room, me, meta = c.params["room"], c.member, c.meta
+    body = c.json()
+    eid, emoji, rid = body.get("id"), body.get("emoji"), body.get("roundId")
+    if not isinstance(eid, str) or not EVENT_ID.fullmatch(eid) or emoji not in EMOJI:
+        raise ApiError(422, "bad_reaction", "Choose a reaction")
+    if meta["phase"] == "RECAP" or meta["roundId"] != rid:
+        raise ApiError(409, "stale_round", "The room has moved on")
+
+    event = {"id": eid, "emoji": emoji, "memberId": me["id"], "at": c.now}
+    recent = recent_reactions(me, rid, c.now) + [{**event, "roundId": rid}]
+    receipt = f"REACTION#{eid}"
+    # The receipt needs only enough data to verify a retry, not the reaction.
+    signature = digest(f"{me['id']}:{rid}:{emoji}")
+    table = aws.table_name()
+
+    def row(sk):
+        return {"TableName": table, "Key": store.ser({"PK": store.pk(room), "SK": sk})}
+
+    # One conditional transaction makes the cooldown, retry receipt, live event
+    # and award counters succeed together. A receipt never appears in a poll.
+    actions = [
+        {"ConditionCheck": {
+            **row("META"), "ConditionExpression": "revision = :v AND phase = :p",
+            "ExpressionAttributeValues": store.ser({":v": meta["revision"], ":p": meta["phase"]})}},
+        {"Put": {"TableName": table,
+                 "Item": store.ser({"PK": store.pk(room), "SK": receipt, "signature": signature,
+                                    "at": c.now, "expiresAt": meta["expiresAt"]}),
+                 "ConditionExpression": "attribute_not_exists(PK)"}},
+        {"Update": {
+            **row(me["SK"]), "UpdateExpression": "SET recentReactions = :recent, lastReactionAt = :now",
+            "ConditionExpression": "attribute_exists(PK) AND "
+                                   "(attribute_not_exists(lastReactionAt) OR lastReactionAt <= :limit)",
+            "ExpressionAttributeValues": store.ser({":recent": recent, ":now": c.now, ":limit": c.now - COOLDOWN_MS})}},
+    ]
+    if rid:
+        love = int(emoji in LOVE and me["role"] != "host")
+        actions.append({"Update": {
+            **row(f"ROUND#{rid}"), "ConditionExpression": "attribute_exists(PK)",
+            "UpdateExpression": "ADD reactionCount :one, loveCount :love",
+            "ExpressionAttributeValues": store.ser({":one": 1, ":love": love})}})
+    try:
+        aws.client("dynamodb").transact_write_items(TransactItems=actions)
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "TransactionCanceledException":
+            raise
+        replay = store.get(room, receipt)
+        if replay:
+            if replay["signature"] != signature:
+                raise ApiError(409, "reaction_id_used", "Choose a new reaction")
+            return 200, {**event, "at": replay["at"], "duplicate": True}
+        if store.get(room, "META")["revision"] != meta["revision"]:
+            raise ApiError(409, "stale_round", "The room has moved on")
+        raise ApiError(429, "reaction_cooldown", "Wait a second before reacting again")
+    return 200, {**event, "duplicate": False}
 
 
 # ---------- stories ----------
@@ -397,12 +468,40 @@ def withdraw_story(c):
     room, sid = c.params["room"], c.params["sid"]
     story = get_story(room, sid, c.member)
     meta = store.get(room, "META")
-    if meta["phase"] in ("ACTIVE", "CLOSING"):
-        rnd = store.get(room, f"ROUND#{meta['roundId']}")
-        if rnd and rnd["storyId"] == sid:
-            raise ApiError(409, "in_play", "This story is being played right now")
-    store.update(room, f"STORY#{sid}", "SET #s = :w REMOVE draft, words, approved, previewKey, endingKey, sourceKey",
-                 {":w": "WITHDRAWN"}, names={"#s": "status"})  # stops signing and blocks late jobs
+    rnd = store.get(room, f"ROUND#{meta['roundId']}") if meta.get("roundId") else None
+    current = rnd and rnd["storyId"] == sid
+    if current and meta["phase"] in ("ACTIVE", "CLOSING"):
+        raise ApiError(409, "in_play", "This story is being played right now")
+    # Detach the current round before deleting it. A simultaneous start, reveal
+    # or recap must win the revision check, or see the story as WITHDRAWN.
+    update = "SET revision = revision + :one"
+    values = {":one": 1, ":v": meta["revision"]}
+    if current:
+        update += ", phase = :lobby, roundId = :empty"
+        values.update({":lobby": "LOBBY", ":empty": None})
+    try:
+        aws.client("dynamodb").transact_write_items(TransactItems=[
+            {"Update": {
+                "TableName": aws.table_name(), "Key": store.ser({"PK": store.pk(room), "SK": "META"}),
+                "UpdateExpression": update, "ConditionExpression": "revision = :v",
+                "ExpressionAttributeValues": store.ser(values)}},
+            {"Update": {
+                "TableName": aws.table_name(), "Key": store.ser({"PK": store.pk(room), "SK": f"STORY#{sid}"}),
+                "ConditionExpression": "attribute_exists(PK)",
+                "UpdateExpression": "SET #s = :w REMOVE draft, words, approved, title, previewKey, endingKey, sourceKey",
+                "ExpressionAttributeNames": {"#s": "status"},
+                "ExpressionAttributeValues": store.ser({":w": "WITHDRAWN"})}},
+        ])
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "TransactionCanceledException":
+            raise
+        raise ApiError(409, "stale_revision", "The room changed. Try withdrawing again.")
+    for r in store.query_prefix(room, "ROUND#"):
+        if r["storyId"] == sid:
+            store.delete(room, f"RESULT#{r['id']}")
+            for vote in store.query_prefix(room, f"VOTE#{r['id']}#"):
+                store.delete(room, vote["SK"])
+            store.delete(room, f"ROUND#{r['id']}")
     s3, tc = aws.client("s3"), aws.client("transcribe")
     for prefix in ("incoming", "source", "transcripts", "clips"):
         pager = s3.get_paginator("list_objects_v2")
@@ -415,9 +514,6 @@ def withdraw_story(c):
             tc.delete_transcription_job(TranscriptionJobName=story["jobName"])
         except ClientError:
             pass
-    for r in store.query_prefix(room, "ROUND#"):
-        if r["storyId"] == sid:
-            store.delete(room, f"ROUND#{r['id']}")
     return 200, {"id": sid, "status": "WITHDRAWN"}
 
 
@@ -445,6 +541,7 @@ def create_round(c):
         "title": story["title"], "question": story["approved"]["question"], "choices": story["approved"]["choices"],
         "correctId": story["approved"]["correctId"], "caption": story["approved"].get("caption", ""),
         "previewKey": story["previewKey"], "endingKey": story["endingKey"], "narratorId": story["narratorId"],
+        "durationMs": story["durationMs"], "playAt": play_at,
         "expiresAt": c.meta["expiresAt"],
     })
     try:
@@ -475,7 +572,7 @@ def cast_vote(c):
     me = c.member
     if me["id"] == rnd["narratorId"]:
         raise ApiError(403, "narrator_sits_out", "The storyteller does not vote")
-    if option not in rnd["choices"]:
+    if not isinstance(option, str) or option not in rnd["choices"]:
         raise ApiError(422, "bad_choice")
     vote_sk = f"VOTE#{rid}#{me['id']}"
     existing = store.get(room, vote_sk)
@@ -553,6 +650,8 @@ def reveal(c):
 
 def result_view(room, rid):
     res = store.get(room, f"RESULT#{rid}")
+    if not res:
+        raise ApiError(409, "stale_round", "The room changed. Please try again.")
     names = {m["id"]: m["nickname"] for m in store.query_prefix(room, "MEMBER#")}
     return {
         "roundId": rid, "correctId": res["correctId"],
@@ -575,29 +674,55 @@ def go_recap(c):
     return 200, {"phase": "RECAP"}
 
 
+def resume(c):
+    require_host(c)
+    room = c.params["room"]
+    try:
+        store.update(room, "META", "SET phase = :l, roundId = :empty, revision = revision + :one",
+                     {":l": "LOBBY", ":rc": "RECAP", ":one": 1, ":empty": None},
+                     condition="phase = :rc")
+    except ClientError as exc:
+        if not store.is_conditional_failure(exc):
+            raise
+        if store.get(room, "META")["phase"] != "LOBBY":
+            raise ApiError(409, "bad_state", "Finish this round first")
+    return 200, {"phase": "LOBBY"}
+
+
 # ---------- state ----------
 
 def get_state(c):
     room, meta, me = c.params["room"], c.meta, c.member
     phase = public_phase(meta, c.now)
-    members = sorted(store.query_prefix(room, "MEMBER#"), key=lambda m: m["joinedAt"])
+    members = sorted(store.query_prefix(room, "MEMBER#"), key=lambda m: (m["joinedAt"], m["role"], m["id"]))
+    rid = meta.get("roundId")
+    events = [{"id": e["id"], "memberId": m["id"], "emoji": e["emoji"], "at": e["at"]}
+              for m in members for e in recent_reactions(m, rid, c.now)]
     view = {
         "phase": phase, "revision": meta["revision"], "serverNow": c.now, "roomId": room,
         "me": {"id": me["id"], "nickname": me["nickname"], "role": me["role"]},
         "members": [{"id": m["id"], "nickname": m["nickname"], "role": m["role"]} for m in members],
+        "reactions": [] if phase == "RECAP" else sorted(events, key=lambda e: e["at"])[-48:],
     }
     if me["role"] == "host":
         stories = [s for s in store.query_prefix(room, "STORY#") if s["status"] != "WITHDRAWN"]
         view["stories"] = [{"id": s["id"], "status": s["status"], "title": s.get("title")} for s in stories]
-    rid = meta.get("roundId")
     if phase in ("LOBBY", "RECAP") or not rid:
         if phase == "RECAP":
-            view["recap"] = recap_view(room, members)
+            view["recap"] = summarize(members, store.query_prefix(room, "RESULT#"), store.query_prefix(room, "ROUND#"))
         return 200, view
     rnd = store.get(room, f"ROUND#{rid}")
+    if not rnd:
+        raise ApiError(409, "stale_round", "The story was withdrawn")
     view.update({"roundId": rid, "playAt": meta["playAt"], "voteAt": meta["voteAt"], "closeAt": meta["closeAt"],
                  "isNarrator": me["id"] == rnd["narratorId"], "title": rnd["title"]})
-    vote = store.get(room, f"VOTE#{rid}#{me['id']}")
+    mine = f"VOTE#{rid}#{me['id']}"
+    if phase in ("VOTING", "CLOSING"):
+        votes = store.query_prefix(room, f"VOTE#{rid}#")
+        view["answeredCount"] = len(votes)
+        vote = next((v for v in votes if v["SK"] == mine), None)
+    else:
+        vote = store.get(room, mine) if phase == "REVEAL" else None
     view["hasVoted"] = bool(vote)
     if vote:
         view["myChoice"] = vote["optionId"]
@@ -614,19 +739,6 @@ def get_state(c):
     return 200, view
 
 
-def recap_view(room, members):
-    names = {m["id"]: m["nickname"] for m in members}
-    rows = sorted(store.query_prefix(room, "RESULT#"), key=lambda r: r["SK"])
-    totals, guesses = {}, 0
-    for r in rows:
-        guesses += len([a for a in r["answers"].values() if a])
-        for mid, p in r["points"].items():
-            totals[mid] = totals.get(mid, 0) + p
-    scores = sorted(({"id": m, "nickname": names.get(m, "?"), "points": p} for m, p in totals.items()),
-                    key=lambda s: (-s["points"], s["nickname"]))
-    return {"stories": [r["title"] for r in rows], "guesses": guesses, "scores": scores}
-
-
 # ---------- routing ----------
 
 def _r(pattern):
@@ -638,6 +750,7 @@ ROUTES = [
     ("POST", _r("/rooms"), create_room, False),
     ("POST", _r(R + "/join"), join_room, False),
     ("GET", _r(R + "/state"), get_state, True),
+    ("POST", _r(R + "/reactions"), react, True),
     ("POST", _r(R + "/stories"), create_story, True),
     ("POST", _r(R + "/stories/(?P<sid>s[0-9a-f]+)/finish"), finish_story, True),
     ("GET", _r(R + "/stories/(?P<sid>s[0-9a-f]+)"), read_story, True),
@@ -647,6 +760,7 @@ ROUTES = [
     ("POST", _r(R + "/rounds/(?P<rid>q[0-9a-f]+)/votes"), cast_vote, True),
     ("POST", _r(R + "/rounds/(?P<rid>q[0-9a-f]+)/reveal"), reveal, True),
     ("POST", _r(R + "/recap"), go_recap, True),
+    ("POST", _r(R + "/resume"), resume, True),
 ]
 
 
