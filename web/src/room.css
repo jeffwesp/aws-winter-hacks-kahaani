@@ -78,6 +78,7 @@ th,td{padding:10px 8px;border-bottom:1px solid var(--line)}
 th,caption{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);text-align:left}
 td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
 tr.right td{color:var(--gold)}
+td svg{vertical-align:-3px;margin-left:5px}
 tr.right td:last-child{font-weight:700}
 .lobby .reaction-bar{margin-top:clamp(70px,11vh,120px)}
 .celebrate .side{flex:0 1 auto}
@@ -107,6 +108,8 @@ ol.scores li:first-child{color:var(--gold)}
  .gathering{padding-inline:14px;min-height:calc(100svh - 64px)}
  .lobby{gap:10px}
  .seats{gap:0;flex-direction:column;align-items:center}
+ .seats.mini{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:4px}
+ .connection:not(.offline){font-size:0;gap:0;padding:7px;opacity:.8}
  .side{display:contents}
  .seats:not(.mini){flex-direction:row;flex-wrap:wrap;justify-content:center;gap:6px 4px}
  .seat{width:84px}.portrait{width:58px;height:61px}.seat strong{font-size:13px;max-width:84px}

@@ -40,8 +40,10 @@ Deploy: `sam deploy --stack-name kahaani --region ap-south-1 --resolve-s3 --capa
 - Processing pipeline: browser WAV → presigned PUT to private S3 → Transcribe (word timings) → worker with optional Bedrock draft → narrator approval in the editor → API cuts two separate objects. Bedrock has never been verified live (account returns "Operation not allowed"). The manual editor is the reliable path. Never label manual questions as AI, and never fake a model response. The worker drops late results after manual approval.
 - Frontend (`web/src`): `App.tsx` routes on the hash (`#/room/<id>`, `#/join/<id>/<invite>`) and lazy-loads `Room.tsx`. `Room.tsx` switches on `s.phase` between `Recorder`, `Editor`, `AudioRound`, `Reveal` and `RecapView`, and sets `data-scene` on the root so the `WinterScene` background (illustrated image in `public/`, `Bonfire` SVG, canvas snow and embers) changes per phase. UI strings use `t(english, hindi)` from `language.ts`. Audio goes through `sound.ts`, which has a single shared `<audio>`, an analyser for the waveform, and an optional procedural fire ambience that `hush()` lowers while a story plays. `scripts/paint_winter.py` generates the landscape art.
 
-## Working state (check before building on it)
+## Deployment and testing notes
 
-- The V2 redesign is partly uncommitted. See `docs/WORK_LOG.md`. At last check `npm run build` failed because `Room.tsx` imports a missing `./room.css` and passes props (`members`, `resume`, `reactions`, `children`) that `RecapView`, `Reveal` and `AudioRound` do not yet accept. Run `git status` and `npx tsc -b` first.
-- `docs/WORK_LOG.md` refers to `docs/TEST_REPORT.md`, which does not exist yet.
-- The README says "55 backend tests". The current count is 80.
+- Amplify app `d3vpaba0q7jly0` (branch `main`) is not connected to Git. Publishing the frontend means building `web/` with `VITE_API_BASE_URL`, zipping `dist`, then `aws amplify create-deployment`, an HTTP PUT of the zip, and `start-deployment`. A `git push` does not deploy.
+- `sam deploy --parameter-overrides` cannot take empty values or comma lists easily. Pass only `AiEnabled=1` and `"AllowedOrigins=http://localhost:5173,https://main.d3vpaba0q7jly0.amplifyapp.com"` (`ModelId` and `BaseModelId` default to empty, as deployed). Escaping the comma stores a literal backslash and breaks CORS. Check `aws cloudformation describe-stacks` after deploying.
+- A Vite dev server started in an earlier session may hold :5173 with `VITE_API_BASE_URL` pointing at the deployed API. Check `ss -ltnp | grep 5173` before assuming `e2e` is hitting the local moto API. `curl` the `/state` response for a `reactions` field if unsure.
+- The sandbox needs `fonts-noto-color-emoji` for reaction emoji to render in screenshots.
+- Test results and known gaps are in `docs/TEST_REPORT.md`. `e2e/*.tmp.mjs` and `e2e/dbg*.mjs` are scratch files.

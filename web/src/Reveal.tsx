@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Play } from 'lucide-react'
+import { Check, Play, X } from 'lucide-react'
 import type { State } from './api'
 import * as sound from './sound'
 import { useLanguage } from './language'
@@ -34,7 +34,7 @@ export function Reveal({ s, reactions, children }: { s: State; reactions?: React
         <thead><tr><th>{t('Player', 'खिलाड़ी')}</th><th>{t('Guess', 'जवाब')}</th><th>{t('Points', 'अंक')}</th></tr></thead>
         <tbody>{rows.map(r => (
           <tr key={r.id} className={r.choice === s.correctId ? 'right' : ''}><td>{r.nickname}</td>
-            <td>{r.choice ? `${r.choice}${r.choice === s.correctId ? ' ✓' : ' ✗'}` : t('no answer', 'जवाब नहीं')}</td><td>{r.points}</td></tr>))}</tbody>
+            <td>{r.choice ? <>{r.choice}{r.choice === s.correctId ? <Check size={16} aria-label={t('correct', 'सही')} /> : <X size={16} aria-label={t('wrong', 'ग़लत')} />}</> : t('no answer', 'जवाब नहीं')}</td><td>{r.points}</td></tr>))}</tbody>
       </table>
       {children}
     </section>

@@ -4,6 +4,29 @@
 
 Built for WeMakeDevs × AWS Builder Center **Winter Hacks 2026**.
 
+## Screenshots
+
+Captured from the deployed site by the browser test (fictional story and names).
+
+| | |
+|---|---|
+| ![Landing](docs/screenshots/landing.webp) | ![Lobby](docs/screenshots/lobby.webp) |
+| ![Recording](docs/screenshots/recording.webp) | ![Editor](docs/screenshots/editor.webp) |
+| ![Vote](docs/screenshots/vote.webp) | ![Reveal](docs/screenshots/reveal.webp) |
+| ![Wrapped](docs/screenshots/wrapped.webp) | ![Card](docs/screenshots/wrapped-card.webp) |
+
+Mobile: ![Lobby](docs/screenshots/mobile-lobby.webp) ![Vote](docs/screenshots/mobile-vote.webp)
+
+## What V2 adds
+
+- An illustrated winter night with an animated bonfire, snow and embers. It respects reduced motion and has a low-effects switch.
+- A lobby where deterministic SVG avatars sit around the fire, with a QR code and invite link.
+- Live emoji reactions that float above avatars. They are rate-limited, de-duplicated and expire server-side.
+- A recorder and transcript editor with real waveforms and a draggable pause marker.
+- A round with a live waveform, a circular countdown on the server clock, a golden reveal and an ending that plays in the storyteller's voice.
+- A paged **Family Wrapped** recap built only from recorded rounds, plus a downloadable 1080 × 1350 card.
+- English and Hindi interface text, including Devanagari typography. Story content is not translated.
+
 ## How a round works
 
 1. The host creates a room and shares a private invite link (the host session is never in the link).
@@ -40,7 +63,7 @@ cd web && npm install && npm run dev      # http://localhost:5173
 ## Tests
 
 ```bash
-pytest                                       # 55 backend tests (moto)
+pytest                                       # 80 backend tests (moto)
 cd e2e && npm i && node round.mjs            # headless Chromium: host + 2 players play a full round
 ```
 The e2e script needs the web dev server and API running; set `WEB=<url>` to test a hosted build.
@@ -62,6 +85,10 @@ sam deploy --stack-name kahaani --region ap-south-1 --resolve-s3 --capabilities 
 - The host is the only narrator. Polling (1 s) instead of WebSockets. No accounts; sessions live in `sessionStorage` and expire after 24 h; demo data expires after 24 h.
 - Playback is not sample-accurate across devices.
 - The `fixtures/` story is fictional and synthetic. No family recordings are in this repo.
+
+- Not built: translated captions, a memory scrapbook, avatar picking (avatars come from the member ID), separate Snowfall/Cabin/etc. component files (the scene is a few components), and per-sound effects beyond fire ambience and a join chime.
+- Bedrock status: the deployed stack has an empty `ModelId`. A trial of Amazon Nova Lite through the APAC profile returned an authorization restriction, so no live AI question was ever produced. Manual questions are never labelled as AI.
+- Reports: [test report](docs/TEST_REPORT.md).
 
 ## Privacy
 
