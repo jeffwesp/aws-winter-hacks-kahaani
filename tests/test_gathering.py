@@ -152,3 +152,13 @@ def test_withdrawal_in_reveal_leaves_a_working_room(game):
     game.make_story()
     finish(game, {"Ravi": "B"})
     assert recap(game)["historians"] == ["Ravi"]
+
+
+def test_approval_blocks_spoilers_in_all_early_text(game):
+    game.make_story()
+    story_path = f"/stories/{game.sid}"
+    approval = game.host_call("GET", story_path)[1]["approved"]
+    for field in ("title", "caption", "question"):
+        status, error = game.host_call("POST", story_path + "/approve",
+                                       {**approval, "version": 1, field: "Papa forgot HIS winter-coat!"})
+        assert status == 422 and error["error"] == "spoiler"

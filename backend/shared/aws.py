@@ -17,7 +17,8 @@ def client(name):
             local = bool(os.environ.get("AWS_ENDPOINT_URL_S3"))
             cfg = Config(signature_version="s3v4", s3={"addressing_style": "path" if local else "virtual"})
         elif name == "bedrock-runtime":
-            cfg = Config(read_timeout=25, connect_timeout=5, retries={"max_attempts": 1})
+            # The draft validator can make two calls. Keep both under the worker's 90 s lease.
+            cfg = Config(read_timeout=25, connect_timeout=5, retries={"total_max_attempts": 1})
         else:
             cfg = Config(retries={"max_attempts": 3})
         _clients[name] = boto3.client(name, region_name=region, config=cfg)

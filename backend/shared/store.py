@@ -42,7 +42,7 @@ def put(item, condition=None):
     aws.client("dynamodb").put_item(TableName=aws.table_name(), Item=ser(item), **kw)
 
 
-def update(room, sk, expr, values=None, condition=None, names=None):
+def update(room, sk, expr, values=None, condition=None, names=None, return_item=False):
     kw = {}
     if condition:
         kw["ConditionExpression"] = condition
@@ -50,9 +50,12 @@ def update(room, sk, expr, values=None, condition=None, names=None):
         kw["ExpressionAttributeValues"] = ser(values)
     if names:
         kw["ExpressionAttributeNames"] = names
-    aws.client("dynamodb").update_item(
+    response = aws.client("dynamodb").update_item(
+        ReturnValues="ALL_NEW" if return_item else "NONE",
         TableName=aws.table_name(), Key=ser({"PK": pk(room), "SK": sk}), UpdateExpression=expr, **kw
     )
+    if return_item:
+        return de(response["Attributes"])
 
 
 def delete(room, sk):

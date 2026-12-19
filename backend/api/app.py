@@ -12,7 +12,7 @@ from botocore.exceptions import ClientError
 
 from shared import aws, store, wavsplit
 from shared.recap import summarize
-from shared.rules import CHOICE_IDS, normalize
+from shared.rules import CHOICE_IDS, mentions, normalize
 
 ROOM_TTL_S = 24 * 3600
 SESSION_TTL_S = 24 * 3600
@@ -379,7 +379,8 @@ def read_story(c):
     require_host(c)
     room, sid = c.params["room"], c.params["sid"]
     story = reconcile(room, get_story(room, sid, c.member), c.now)
-    story = store.get(room, f"STORY#{sid}")
+    if story["status"] == "WITHDRAWN":
+        raise ApiError(404, "story_not_found")
     out = {
         "id": sid, "status": story["status"], "version": story["version"], "language": story["language"],
         "durationMs": story.get("durationMs"), "draft": story.get("draft"), "title": story.get("title"),
@@ -410,19 +411,19 @@ def validate_approval(body, story):
         raise ApiError(422, "bad_choices", "Choices must be four distinct options")
     if cid not in CHOICE_IDS:
         raise ApiError(422, "bad_correct", "Pick the correct answer")
-    if norm[cid] in normalize(q):
-        raise ApiError(422, "spoiler", "The question gives away the answer")
     if not isinstance(title, str) or not 1 <= len(title.strip()) <= 60:
         raise ApiError(422, "bad_title", "Give the story a title (up to 60 characters)")
     if not isinstance(caption, str) or len(caption) > 300:
         raise ApiError(422, "bad_caption")
-    if isinstance(split, bool) or not isinstance(split, int) or not 0 < split < story["durationMs"]:
-        raise ApiError(422, "bad_split", "The cut must fall inside the recording")
+    if any(mentions(field, norm[cid]) for field in (q, title, caption)):
+        raise ApiError(422, "spoiler", "Remove the answer from the title, caption or question.")
+    if isinstance(split, bool) or not isinstance(split, int) or not 100 <= split <= story["durationMs"] - 100:
+        raise ApiError(422, "bad_split", "Leave at least a tenth of a second on either side of the pause.")
     warnings = []
     words = story.get("words")
     if words:
-        pre = normalize(" ".join(w[0] for w in words if w[2] <= split))
-        if norm[cid] in pre:
+        pre = " ".join(w[0] for w in words if w[2] <= split)
+        if mentions(pre, norm[cid]):
             warnings.append("The correct answer may be audible before the cut.")
     return {"question": q.strip(), "choices": {k: v.strip() for k, v in choices.items()}, "correctId": cid,
             "title": title.strip(), "splitMs": split, "caption": caption.strip()}, warnings
@@ -792,5 +793,5 @@ def handler(event, context=None):
         return respond(exc.status, {"error": exc.code, "message": exc.message})
     except Exception as exc:  # log the type only: never bodies, tokens or signed URLs
         code = getattr(exc, "response", {}).get("Error", {}) if isinstance(exc, ClientError) else {}
-        print(f"unhandled {type(exc).__name__} {code.get('Code', '')} {code.get('Message', '')[:450]}")
+        print(f"unhandled {type(exc).__name__} {code.get('Code', '')}")
         return respond(500, {"error": "server_error"})

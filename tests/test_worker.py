@@ -135,3 +135,58 @@ def test_missing_model_config_still_opens_manual_editor(ai_story, monkeypatch):
     def boom(s, u):
         raise KeyError("MODEL_ID")
     assert run(monkeypatch, ai_story, boom) == ["manual"]
+
+
+def test_converse_diagnostics_are_actionable_and_private(ai_story, monkeypatch, capsys):
+    from botocore.exceptions import ClientError
+
+    def denied(system, user):
+        raise ClientError({
+            "Error": {"Code": "AccessDeniedException", "Message": "PRIVATE response from provider"},
+            "ResponseMetadata": {"RequestId": "test-request", "HTTPStatusCode": 403},
+        }, "Converse")
+
+    assert run(monkeypatch, ai_story, denied) == ["manual"]
+    log = capsys.readouterr().out
+    for expected in ("AccessDeniedException", "test-request", "403", "ap-south-1", "test-model"):
+        assert expected in log
+    for private in ("PRIVATE", "Shimla", ai_story.host, ai_story.room):
+        assert private not in log
+    story = ai_story.host_call("GET", f"/stories/{ai_story.sid}")[1]
+    assert story["manual"] and story["words"] and not story["draft"]
+
+
+def test_malformed_transcript_falls_back_without_inventing_word_times(ai_story, monkeypatch):
+    data = json.loads(json.dumps(TRANSCRIPT))
+    data["results"]["items"][-1]["end_time"] = "1200.00"
+    boto3.client("s3", region_name="ap-south-1").put_object(
+        Bucket="kahaani-media-test", Key=key(ai_story), Body=json.dumps(data))
+    assert run(monkeypatch, ai_story, lambda *_: pytest.fail("model called")) == ["manual"]
+    story = ai_story.host_call("GET", f"/stories/{ai_story.sid}")[1]
+    assert story["words"] == [] and story["manual"] and story["sourceUrl"]
+
+
+def test_human_approval_while_model_in_flight_wins(ai_story, monkeypatch):
+    path = f"/stories/{ai_story.sid}"
+
+    def slow(system, user):
+        status, _ = ai_story.host_call("POST", path + "/approve", {
+            **GOOD, "version": 1, "title": "A human title", "splitMs": 5200, "caption": "Papa forgot to pack"})
+        assert status == 200
+        return json.dumps({**GOOD, "title": "Our first winter in Shimla"})
+
+    assert run(monkeypatch, ai_story, slow) == ["stale"]
+    story = ai_story.host_call("GET", path)[1]
+    assert story["status"] == "READY" and story["title"] == "A human title" and story["draft"] is None
+
+
+@pytest.mark.parametrize("empty", [None, "   ", ""])
+def test_transcribe_only_has_real_word_timings_and_never_calls_model(ai_story, monkeypatch, empty):
+    if empty is None:
+        monkeypatch.delenv("MODEL_ID")
+    else:
+        monkeypatch.setenv("MODEL_ID", empty)
+    assert run(monkeypatch, ai_story, lambda *_: pytest.fail("model called")) == ["manual"]
+    story = ai_story.host_call("GET", f"/stories/{ai_story.sid}")[1]
+    assert story["manual"] and story["aiError"] is None and story["draft"] is None
+    assert story["words"][11] == ["his", 5500, 5800]
