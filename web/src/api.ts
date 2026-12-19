@@ -3,9 +3,17 @@ export const API = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 
 export type Member = { id: string; nickname: string; role: 'host' | 'player' }
 export type StoryRef = { id: string; status: string; title: string | null }
 export type Result = { id: string; nickname: string; choice: string | null; points: number }
-export type Recap = { stories: string[]; guesses: number; scores: { id: string; nickname: string; points: number }[] }
+export type Reaction = { id: string; memberId: string; at: number; emoji: string }
+export type Recap = {
+  durationMs?: number
+  historians?: string[]
+  surprises?: string[]
+  loved?: string[]
+  rounds?: { title: string; guesses: number; correct: number; reactions: number }[]
+  stories: string[]; guesses: number; scores: { id: string; nickname: string; points: number }[] }
 export type State = {
   phase: 'LOBBY' | 'PLAYING' | 'VOTING' | 'CLOSING' | 'REVEAL' | 'RECAP'
+  reactions?: Reaction[]; answeredCount?: number
   revision: number; serverNow: number; roomId: string
   me: Member; members: Member[]; stories?: StoryRef[]
   roundId?: string; playAt?: number; voteAt?: number; closeAt?: number
@@ -14,7 +22,7 @@ export type State = {
   question?: string; choices?: Record<string, string>
   correctId?: string; answerText?: string; results?: Result[]; recap?: Recap
 }
-export type Draft = { question: string; choices: Record<string, string>; correctId: string; cutMs: number | null; caption: string | null }
+export type Draft = { title?: string; first?: number; last?: number; evidence?: string; question: string; choices: Record<string, string>; correctId: string; cutMs: number | null; caption: string | null }
 export type Story = {
   id: string; status: 'UPLOADING' | 'PROCESSING' | 'REVIEW' | 'READY'; version: number; language: string
   durationMs: number; draft: Draft | null; title: string | null; manual: boolean; canSkipAi: boolean

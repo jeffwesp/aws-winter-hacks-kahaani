@@ -1,25 +1,50 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { Home } from './Home'
-import { Room } from './Room'
 import { loadSession } from './api'
+import { Language } from './language'
+import { Header } from './Header'
+import { WinterScene } from './WinterScene'
 
+const Room = lazy(() => import('./Room').then(m=>({default:m.Room})))
 const parse = () => location.hash.replace(/^#\/?/, '').split('/')
 
 export default function App() {
-  const [parts, setParts] = useState(parse())
+  const [parts, setParts] = useState(parse)
   const [notice, setNotice] = useState('')
-  useEffect(() => { const f = () => setParts(parse()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
-  const leave = useCallback(() => { setNotice('Your session ended. Join again with the invite link.'); location.hash = '#/' }, [])
-
-  if (parts[0] === 'room' && parts[1]) {
-    const sess = loadSession(parts[1])
-    if (sess) return <Room key={parts[1]} roomId={parts[1]} token={sess.token} invite={sess.invite} onLeave={leave} />
-    return <Home notice="Open the invite link you were sent to join this room." />
-  }
-  if (parts[0] === 'join' && parts[1] && parts[2]) {
-    const sess = loadSession(parts[1])
-    if (sess) { location.hash = `#/room/${parts[1]}`; return null }
-    return <Home joinRoom={parts[1]} invite={parts[2]} />
-  }
-  return <Home notice={notice} />
+  const [hi,setHi]=useState(()=>localStorage.getItem('lang')==='hi')
+  const [reduced,setReduced]=useState(()=>localStorage.getItem('effects')==='low')
+  const t=(en:string,hindi:string)=>hi?hindi:en
+  const [scene,setScene]=useState('lobby')
+  useEffect(()=>{
+    function update(){ setParts(parse()); window.scrollTo(0,0) }
+    addEventListener('hashchange',update)
+    return ()=> removeEventListener('hashchange',update)
+  },[])
+  useEffect(()=>{
+    document.documentElement.lang=hi?'hi':'en'
+    document.documentElement.classList.toggle('reduced',reduced)
+    localStorage.setItem('lang',hi?'hi':'en')
+    localStorage.setItem('effects',reduced?'low':'full')
+  },[hi,reduced])
+  const [route,id,invite] = parts
+  const sess=(route==='room'||route==='join') && id ? loadSession(id) : null
+  const leave = useCallback(() => {
+    sessionStorage.removeItem('kahaani:'+id)
+    setNotice(hi?'सत्र समाप्त हो गया। फिर से जुड़ने के लिए आमंत्रण लिंक खोलें।':'This session has ended. Open a fresh invite to join again.')
+    location.hash = '#/'
+  }, [hi,id])
+  useEffect(()=>{
+    if(route==='join' && sess) location.replace('#/room/'+id)
+  },[route,id,sess])
+  const joining = route==='join' && !!id && !!invite
+  return <Language.Provider value={{hi,t,toggle:()=>setHi(v=>!v)}}>
+    <div className={sess?'room':'home'} data-scene={sess?scene:'home'}>
+      <WinterScene reduced={reduced}/>
+      <Header reduced={reduced} toggleEffects={()=>setReduced(v=>!v)} inRoom={!!sess}/>
+      {sess?<Suspense fallback={<p className="loading">{t('Gathering…','जुड़ रहे हैं…')}</p>}>
+        <Room key={id} roomId={id} token={sess.token} invite={sess.invite} onLeave={leave} setScene={setScene}/>
+      </Suspense>:<Home key={route} joinRoom={joining?id:undefined} invite={invite}
+        notice={route==='room'?t('Use your private invitation link to join.','निजी आमंत्रण लिंक से जुड़ें।'):notice}/>}
+    </div>
+  </Language.Provider>
 }

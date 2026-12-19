@@ -1,38 +1,62 @@
-import { useState } from 'react'
-import { ApiFailure, call, saveSession } from './api'
+import {useState} from 'react'
+import {Flame, UsersRound, LockKeyhole, Mic, MessagesSquare, Heart, ArrowRight} from 'lucide-react'
+import {ApiFailure, call, saveSession} from './api'
+import {Modal} from './Modal'
+import {useLanguage} from './language'
+import {enableSound} from './sound'
 
-export function Home({ joinRoom, invite, notice }: { joinRoom?: string; invite?: string; notice?: string }) {
-  const [nick, setNick] = useState('')
-  const [err, setErr] = useState(notice ?? '')
-  const [busy, setBusy] = useState(false)
+export function Home({joinRoom,invite,notice}:{joinRoom?:string;invite?:string;notice?:string}){
+  const {t}=useLanguage()
+  const [which,setWhich]=useState<'create'|'join'|null>(joinRoom?'join':null)
+  const [nick,setNick]=useState('')
+  const [link,setLink]=useState('')
+  const [error,setError]=useState('')
+  const [busy,setBusy]=useState(false)
+  const join=which==='join'
+  const startText=t('Start a gathering','महफ़िल शुरू करें'), joinText=t('Join a gathering','महफ़िल में जुड़ें')
 
-  async function go(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setErr('')
-    try {
-      if (joinRoom) {
-        const r = await call<{ roomId: string; session: string }>('POST', `/rooms/${joinRoom}/join`, undefined, { nickname: nick, invite })
-        saveSession(r.roomId, r.session)
-        location.hash = `#/room/${r.roomId}`
-      } else {
-        const r = await call<{ roomId: string; session: string; invite: string }>('POST', '/rooms', undefined, { nickname: nick })
-        saveSession(r.roomId, r.session, r.invite)
-        location.hash = `#/room/${r.roomId}`
+  async function submit(e:React.FormEvent){
+    e.preventDefault()
+    setBusy(true);setError('')
+    void enableSound()
+    try{
+      const match=(joinRoom?'#/join/'+joinRoom+'/'+invite:link.trim()).match(/#\/join\/([0-9a-f]{12})\/([\w-]{22})$/)
+      if(join && !match){
+        setError(t('Paste the full invitation link from your storyteller.','कहानीकार का पूरा आमंत्रण लिंक डालें।'));return
       }
-    } catch (x) { setErr(x instanceof ApiFailure ? x.message : 'Could not reach Kahaani. Check your connection.') } finally { setBusy(false) }
+      const result=await call<{roomId:string;session:string;invite?:string}>('POST',join?'/rooms/'+match![1]+'/join':'/rooms',undefined,
+        {nickname:nick.trim(),invite:join?match![2]:undefined})
+      saveSession(result.roomId,result.session,result.invite)
+      location.replace('#/room/'+result.roomId)
+    }catch(e){setError(e instanceof ApiFailure ? e.message : t('Could not connect. Please try again.','कनेक्शन नहीं मिला। फिर कोशिश करें।'))}
+    finally{setBusy(false)}
   }
-
-  return (
-    <main className="page hero">
-      <div className="moon" aria-hidden="true" />
-      <h1>Kahaani</h1>
-      <p className="tag">The game ends. The stories stay.</p>
-      <p className="lead">Record a winter memory. Pause before the surprise. Let everyone guess, then play the ending in the storyteller’s own voice.</p>
-      <form onSubmit={go} className="card">
-        <h2>{joinRoom ? 'Join the family room' : 'Start a room'}</h2>
-        <label>Your nickname<input value={nick} onChange={e => setNick(e.target.value)} maxLength={24} required autoFocus /></label>
-        <button className="primary" disabled={busy || !nick.trim()}>{joinRoom ? 'Join' : 'Create room'}</button>
-        {err && <p role="alert" className="error">{err}</p>}
+  function close(){setWhich(null);setError('');if(joinRoom) location.replace('#/')}
+  return <main className="landing">
+    <section className="invitation">
+      <div className="kicker"><span/>{t('A winter storytelling game','सर्दियों की कहानियों का खेल')}</div>
+      <h1>{t('The game ends.','खेल ख़त्म होता है।')}<br/><em>{t('The stories stay.','कहानियाँ रह जाती हैं।')}</em></h1>
+      <p>{t('Gather around the fire. Share a winter memory.','अलाव के पास आएँ। सर्दियों की कोई याद सुनाएँ।')}<br/>{t('See who remembers what happened next.','देखें, किसे याद है कि फिर क्या हुआ।')}</p>
+      <div className="actions">
+        <button className="primary" onClick={()=>setWhich('create')}><Flame/>{startText}</button>
+        <button onClick={()=>setWhich('join')}><UsersRound/>{joinText}</button>
+      </div>
+      {notice && <p role="status">{notice}</p>}
+    </section>
+    <ol className="steps">
+      <li><Mic/>{t('Tell a story','कहानी सुनाएँ')}</li>
+      <li><MessagesSquare/>{t('Guess the ending','अंत बताएँ')}</li>
+      <li><Heart/>{t('Relive the memory','याद फिर से जिएँ')}</li>
+    </ol>
+    {which && <Modal title={join?joinText:startText} onClose={close}>
+      <form onSubmit={submit}>
+        <p className="muted">{join?t('Take a seat by the fire.','अलाव के पास बैठिए।'):t('You’ll be tonight’s storyteller.','आज के कहानीकार आप हैं।')}</p>
+        {join && !joinRoom && <label>{t('Private invitation link','निजी आमंत्रण लिंक')}<input placeholder={t('Paste your link here','लिंक यहाँ डालें')} value={link} autoComplete="off" onChange={e=>setLink(e.target.value)} required/></label>}
+        <label>{t('Your nickname','आपका नाम')}<input placeholder={t('What should we call you?','आपको क्या बुलाएँ?')} maxLength={24} required autoComplete="nickname" value={nick} onChange={e=>setNick(e.target.value)}/></label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary wide" disabled={!nick.trim()||busy}>{busy?t('Just a moment…','एक पल…'):join?t('Join gathering','जुड़ें'):t('Create room','कमरा बनाएँ')}<ArrowRight/></button>
+        <p className="fine"><LockKeyhole size={15}/>{t('Invite only · Rooms expire after 24 hours','केवल आमंत्रण से · 24 घंटे के लिए')}</p>
       </form>
-    </main>
-  )
+    </Modal>}
+  </main>
 }
