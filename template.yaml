@@ -1,0 +1,159 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Kahaani - a family guessing game that reveals each story's ending in the storyteller's own voice.
+
+Parameters:
+  AllowedOrigins:
+    Type: CommaDelimitedList
+    Default: http://localhost:5173
+    Description: Browser origins allowed by the API and the media bucket (add your Amplify URL).
+  AiEnabled:
+    Type: String
+    Default: '0'
+    AllowedValues: ['0', '1']
+    Description: 1 = Transcribe + Bedrock draft questions. 0 = narrator writes the question by hand.
+  ModelId:
+    Type: String
+    Default: ''
+    Description: Bedrock model or inference-profile ID that supports Converse (verify in your region).
+  BaseModelId:
+    Type: String
+    Default: ''
+    Description: If ModelId is an inference profile, the underlying foundation model ID. Defaults to ModelId.
+
+Conditions:
+  HasBaseModel: !Not [!Equals [!Ref BaseModelId, '']]
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [arm64]
+    CodeUri: backend/
+    MemorySize: 256
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref GameTable
+        MEDIA_BUCKET: !Sub kahaani-media-${AWS::AccountId}-${AWS::Region}-${AWS::StackName}
+        AI_ENABLED: !Ref AiEnabled
+        MODEL_ID: !Ref ModelId
+
+Resources:
+  GameTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: PK, AttributeType: S}
+        - {AttributeName: SK, AttributeType: S}
+      KeySchema:
+        - {AttributeName: PK, KeyType: HASH}
+        - {AttributeName: SK, KeyType: RANGE}
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub kahaani-media-${AWS::AccountId}-${AWS::Region}-${AWS::StackName}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      LifecycleConfiguration:
+        Rules:
+          - {Id: expire-demo-media, Status: Enabled, ExpirationInDays: 1}
+          - {Id: abort-partial, Status: Enabled, AbortIncompleteMultipartUpload: {DaysAfterInitiation: 1}}
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: !Ref AllowedOrigins
+            AllowedMethods: [GET, PUT]
+            AllowedHeaders: [Content-Type]
+            MaxAge: 3000
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: !Ref AllowedOrigins
+        AllowMethods: [GET, POST, DELETE, OPTIONS]
+        AllowHeaders: [Authorization, Content-Type]
+        MaxAge: 600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 40
+        ThrottlingRateLimit: 40
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: api.app.handler
+      Timeout: 20
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query]
+              Resource: !GetAtt GameTable.Arn
+            - Effect: Allow
+              Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+              Resource: !Sub arn:${AWS::Partition}:s3:::kahaani-media-${AWS::AccountId}-${AWS::Region}-${AWS::StackName}/*
+            - Effect: Allow
+              Action: [s3:ListBucket]
+              Resource: !Sub arn:${AWS::Partition}:s3:::kahaani-media-${AWS::AccountId}-${AWS::Region}-${AWS::StackName}
+            - Effect: Allow
+              Action: [transcribe:StartTranscriptionJob, transcribe:GetTranscriptionJob, transcribe:DeleteTranscriptionJob]
+              Resource: '*'
+      Events:
+        Any:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /{proxy+}
+            Method: ANY
+
+  WorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: worker.app.handler
+      Timeout: 90
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:UpdateItem]
+              Resource: !GetAtt GameTable.Arn
+            - Effect: Allow
+              Action: [s3:GetObject]
+              Resource: !Sub arn:${AWS::Partition}:s3:::kahaani-media-${AWS::AccountId}-${AWS::Region}-${AWS::StackName}/transcripts/*
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]
+              Resource:
+                - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/${ModelId}
+                - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/${ModelId}
+                - !If
+                  - HasBaseModel
+                  - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/${BaseModelId}
+                  - !Ref AWS::NoValue
+      Events:
+        TranscriptCreated:
+          Type: S3
+          Properties:
+            Bucket: !Ref MediaBucket
+            Events: s3:ObjectCreated:*
+            Filter:
+              S3Key:
+                Rules:
+                  - {Name: prefix, Value: transcripts/}
+                  - {Name: suffix, Value: .json}
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+  MediaBucketName:
+    Value: !Ref MediaBucket
+  TableName:
+    Value: !Ref GameTable

@@ -1,0 +1,9 @@
+{
+  "title": "The Shimla Trip (fictional demo)",
+  "language": "en-IN",
+  "splitMs": 4435,
+  "question": "What did Papa forget to pack?",
+  "choices": {"A": "His wallet", "B": "His winter coat", "C": "The camera", "D": "The hotel keys"},
+  "correctId": "B",
+  "caption": "It was our first winter in Shimla. Papa forgot to pack"
+}
