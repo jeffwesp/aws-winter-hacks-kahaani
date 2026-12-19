@@ -658,6 +658,8 @@ def respond(status, body):
 def handler(event, context=None):
     try:
         c = Ctx(event)
+        if c.method == "OPTIONS":  # CORS preflight: API Gateway adds the CORS headers, we just must not 405
+            return {"statusCode": 204, "headers": {}, "body": ""}
         path_known = False
         for method, rx, fn, authed in ROUTES:
             m = rx.match(c.path)
@@ -675,5 +677,6 @@ def handler(event, context=None):
     except ApiError as exc:
         return respond(exc.status, {"error": exc.code, "message": exc.message})
     except Exception as exc:  # log the type only: never bodies, tokens or signed URLs
-        print(f"unhandled {type(exc).__name__}")
+        code = getattr(exc, "response", {}).get("Error", {}) if isinstance(exc, ClientError) else {}
+        print(f"unhandled {type(exc).__name__} {code.get('Code', '')} {code.get('Message', '')[:450]}")
         return respond(500, {"error": "server_error"})

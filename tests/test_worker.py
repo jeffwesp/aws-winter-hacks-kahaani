@@ -129,3 +129,9 @@ def test_prompt_injection_stays_in_user_text(ai_story, monkeypatch):
 def test_withdraw_before_job_finishes_blocks_late_result(ai_story, monkeypatch):
     assert ai_story.host_call("DELETE", f"/stories/{ai_story.sid}")[0] == 200
     assert run(monkeypatch, ai_story, lambda s, u: json.dumps(GOOD)) == ["ignored"]
+
+
+def test_missing_model_config_still_opens_manual_editor(ai_story, monkeypatch):
+    def boom(s, u):
+        raise KeyError("MODEL_ID")
+    assert run(monkeypatch, ai_story, boom) == ["manual"]

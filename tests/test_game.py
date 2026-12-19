@@ -224,3 +224,7 @@ def test_unknown_routes_and_bad_bodies(api):
     assert api.call("POST", "/rooms", {"nickname": ""})[0] == 422
     assert api.call("POST", "/rooms", {"nickname": "x" * 40})[0] == 422
     assert api.call("POST", "/rooms", {"nickname": 5})[0] == 422
+
+
+def test_cors_preflight_is_204(api):
+    assert api.app.handler({"requestContext": {"http": {"method": "OPTIONS"}}, "rawPath": "/rooms"})["statusCode"] == 204

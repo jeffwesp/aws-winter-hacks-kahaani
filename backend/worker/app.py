@@ -53,9 +53,10 @@ def process(room, sid, version):
     except DraftError as exc:
         error = "no_draft"
         print(f"draft rejected: {exc}")  # reason only, never transcript text
-    except ClientError as exc:
+    except Exception as exc:  # model access, bad config, timeouts: always leave a manual route
         error = "model_unavailable"
-        print(f"bedrock error: {exc.response.get('Error', {}).get('Code')}")
+        code = exc.response.get("Error", {}).get("Code") if isinstance(exc, ClientError) else type(exc).__name__
+        print(f"model call failed: {code}")
     values = {":r": "REVIEW", ":p": "PROCESSING", ":v": version, ":w": words}
     expr = "SET #s = :r, words = :w REMOVE lease"
     if draft:
