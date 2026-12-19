@@ -3,7 +3,7 @@ import path from 'node:path'
 const WEB = process.env.WEB ?? 'http://localhost:5173'
 const FIX = path.resolve('../fixtures/shimla/source.wav')
 const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] })
-const ctx = async () => { const c = await browser.newContext(); const p = await c.newPage(); p.on('pageerror', e => console.log('PAGEERROR', e.message)); return p }
+const ctx = async () => { const c = await browser.newContext({ ignoreHTTPSErrors: !!process.env.IGNORE_TLS }); const p = await c.newPage(); p.on('pageerror', e => console.log('PAGEERROR', e.message)); return p }
 const host = await ctx(), a = await ctx(), b = await ctx()
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1 }
 
