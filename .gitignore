@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.aws-sam/
+node_modules/
+dist/
+.env
+.env.*
+*.wav
+!fixtures/**/*.wav
+samconfig.toml
+.local/
